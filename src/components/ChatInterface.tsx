@@ -1,5 +1,7 @@
 import { useState } from 'react'
 import { useMutation } from '@tanstack/react-query'
+import ConfigurationPanel from './ConfigurationPanel'
+import type { ChatConfig } from './ConfigurationPanel'
 
 interface Message {
   id: string
@@ -13,15 +15,40 @@ interface ChatResponse {
 }
 
 // Función para llamar al servidor de chat
-async function sendMessage(message: string): Promise<ChatResponse> {
-  const response = await fetch('http://localhost:4000/api/completion', {
+async function sendMessage(message: string, config: ChatConfig): Promise<ChatResponse> {
+  // Validar parámetros antes de enviar
+  const validatedConfig = {
+    ...config,
+    temperature: Math.max(0, Math.min(2, config.temperature)),
+    topP: Math.max(0, Math.min(1, config.topP)),
+    topK: Math.max(0, Math.min(20, config.topK)),
+  }
+
+  // Crear el objeto params según el formato requerido
+  const params: any = {
+    temperature: validatedConfig.temperature,
+    reasoning_effort: validatedConfig.reasoningEffort,
+  }
+
+  // Solo agregar el parámetro de sampling activo
+  if (validatedConfig.topP > 0) {
+    params.top_p = validatedConfig.topP
+  } else if (validatedConfig.topK > 0) {
+    params.top_k = validatedConfig.topK
+  }
+
+  // Body en el formato solicitado
+  const requestBody = {
+    input: message,
+    params: params
+  }
+
+  const response = await fetch(validatedConfig.apiEndpoint, {
     method: 'POST',
     headers: {
       'Content-Type': 'application/json',
     },
-    body: JSON.stringify({
-      input: message,
-    }),
+    body: JSON.stringify(requestBody),
   })
 
   if (!response.ok) {
@@ -35,9 +62,20 @@ async function sendMessage(message: string): Promise<ChatResponse> {
 export default function ChatInterface() {
   const [messages, setMessages] = useState<Array<Message>>([])
   const [inputValue, setInputValue] = useState('')
+  const [showConfig, setShowConfig] = useState(false)
+  const [config, setConfig] = useState<ChatConfig>({
+    model: 'gpt-3.5-turbo',
+    temperature: 0.7,
+    topP: 1.0,
+    topK: 0, // Desactivado por defecto (usando top-p)
+    reasoningEffort: 'medium',
+    maxTokens: 1000,
+    systemPrompt: 'Eres un asistente útil y amigable.',
+    apiEndpoint: 'http://localhost:4000/api/completion'
+  })
 
   const chatMutation = useMutation({
-    mutationFn: sendMessage,
+    mutationFn: (message: string) => sendMessage(message, config),
     onSuccess: (data) => {
       const botMessage: Message = {
         id: Date.now().toString() + '-bot',
@@ -170,6 +208,14 @@ export default function ChatInterface() {
           </div>
         )}
       </div>
+
+      {/* Configuration Panel */}
+      <ConfigurationPanel
+        config={config}
+        onConfigChange={setConfig}
+        isVisible={showConfig}
+        onToggleVisibility={() => setShowConfig(!showConfig)}
+      />
 
       {/* Input Area */}
       <div className="bg-white border-t border-gray-200 p-4">
